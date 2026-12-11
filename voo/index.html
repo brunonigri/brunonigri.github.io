@@ -204,6 +204,7 @@ h2{font-size:13px;color:var(--dim);font-weight:600;margin:18px 2px 8px}
    <li>Abra o painel antes de embarcar e deixe a aba aberta. Ele não precisa de internet.</li>
    <li>Modo avião com <b>Localização ligada</b>. O primeiro sinal no avião pode levar alguns minutos; perto da janela é bem mais rápido.</li>
    <li>A altitude é a do GPS, em relação ao elipsoide WGS-84. A altitude do altímetro do avião (nível de voo) pode diferir algumas centenas de pés, conforme pressão e temperatura.</li>
+   <li>Precisão máxima: grava todas as leituras do GPS (cerca de 1 por segundo) durante o voo. Deixe o celular na tomada e o painel na tela: com a tela apagada o navegador pausa o GPS.</li>
    <li>Os dados do voo ficam salvos neste aparelho; se a aba recarregar, o diário continua.</li>
   </ul></div>
  <h2>Apagar</h2>
@@ -424,7 +425,7 @@ function sunPos(t,la,lo){const s=sunSub(t),H=(lo-s.lon)*D2R,p=la*D2R;const el=Ma
 const dip=h=>0.0293*Math.sqrt(Math.max(0,h));
 
 // ---------- estado ----------
-const ls={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+const ls={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){if(v&&v.trk&&v.trk.length>2000){v.trk=v.trk.filter((_,i)=>i%2===0||i>v.trk.length-3000);try{localStorage.setItem(k,JSON.stringify(v))}catch(e2){}}}}};
 const cfg=Object.assign({o:'LIMC',d:'SBGR',seat:'E',alt:'ft',dis:'km',al:1},ls.get('voo.cfg',{}));
 const saveCfg=()=>ls.set('voo.cfg',cfg);
 let mode='real';
@@ -470,7 +471,8 @@ function process(f,prev){
  // distância e rastro
  if(prev&&f.acc<400&&(S.phase==='voo'||gs>8)){const d=hav(prev.la,prev.lo,f.la,f.lo);if(d<300)S.dist+=d}
  const lt=S.trk[S.trk.length-1];
- if(!lt||t-lt[0]>=(f.sim?20000:10000)){S.trk.push([t,+f.la.toFixed(5),+f.lo.toFixed(5),f.alt==null?null:Math.round(f.alt),Math.round(gs*10)/10]);if(S.trk.length>7000)S.trk=S.trk.filter((_,i)=>i%2===0||i>S.trk.length-200)}
+ const turn=lt&&L.trk!=null&&S._lh!=null?Math.abs(((L.trk-S._lh+540)%360)-180):0;
+ if(f.acc<=(f.sim?1e9:150)&&(!lt||t-lt[0]>=(f.sim?20000:S.phase==='voo'?900:5000)||(turn>=2&&t-lt[0]>=500))){S.trk.push([t,+f.la.toFixed(6),+f.lo.toFixed(6),f.alt==null?null:Math.round(f.alt),Math.round(gs*10)/10,Math.round(f.acc)]);S._lh=L.trk;if(S.trk.length>60000)S.trk=S.trk.filter((_,i)=>i%2===0||i>S.trk.length-3000)}
  // estatística
  if(S.phase==='voo'){st.gsMax=Math.max(st.gsMax,gs);if(f.alt!=null)st.altMax=Math.max(st.altMax??-1e9,f.alt);if(L.vs!=null){st.vsMax=Math.max(st.vsMax,L.vs);st.vsMin=Math.min(st.vsMin,L.vs)}
   if(prev&&f.alt!=null&&f.alt*FT>30000)st.hiT+=(t-prev.t)/1000}
@@ -504,7 +506,7 @@ function gpsStart(){
  if(window.isSecureContext===false){m.textContent='O navegador bloqueou a localização. Abra pelo endereço https do painel.'}
  if(mode==='sim')simStop();
  if(watch!=null)navigator.geolocation.clearWatch(watch);
- L.src='gps';$('#gate').style.display='none';setGps('Procurando satélites…');
+ L.src='gps';$('#gate').style.display='none';setGps('Procurando satélites…');wake();
  watch=navigator.geolocation.watchPosition(p=>{const c=p.coords;onFix({t:p.timestamp||Date.now(),la:c.latitude,lo:c.longitude,alt:c.altitude,acc:c.accuracy,altAcc:c.altitudeAccuracy,spd:c.speed,hdg:c.heading});setGps('Sinal OK · precisão '+nf(c.accuracy)+' m')},
   e=>{setGps(e.code===1?'Permissão de localização negada. Libere em Configurações do site > Localização.':e.code===3?'Ainda sem sinal. Aproxime o celular da janela.':'GPS indisponível no momento ('+e.message+').');if(e.code===1){$('#gate').style.display='flex';m.textContent='Permissão de localização negada. No Chrome: ⋮ > Configurações > Configurações do site > Local, e permita este arquivo. Depois toque em Ativar GPS de novo.'}},
   {enableHighAccuracy:true,maximumAge:0,timeout:60000});
@@ -580,7 +582,9 @@ function draw(){
  const o=O(),d=Dst();cx.beginPath();for(let i=0;i<=160;i++){const g=gcPt([o.la,o.lo],[d.la,d.lo],i/160),q=PL(g[0],g[1]);i?cx.lineTo(q[0],q[1]):cx.moveTo(q[0],q[1])}
  cx.strokeStyle='rgba(255,79,216,.9)';cx.lineWidth=3;cx.stroke();
  // rastro
- const T=S.trk;cx.lineWidth=3.5;cx.lineCap='round';for(let i=1;i<T.length;i++){const a=PL(T[i-1][1],T[i-1][2]),b=PL(T[i][1],T[i][2]);const al=T[i][3]==null?0:clamp(T[i][3]*FT/38000,0,1);cx.strokeStyle=`hsl(${45+al*145},95%,${58-al*4}%)`;cx.beginPath();cx.moveTo(a[0],a[1]);cx.lineTo(b[0],b[1]);cx.stroke()}
+ const T=S.trk;cx.lineWidth=3.5;cx.lineCap='round';cx.lineJoin='round';{let pb=-1,pp=null,last=null;const flush=()=>{if(pp){cx.strokeStyle=`hsl(${45+pb/15*145},95%,${58-pb/15*4}%)`;cx.stroke()}};
+ for(let i=0;i<T.length;i++){const q=PL(T[i][1],T[i][2]);if(last&&i<T.length-1&&Math.abs(q[0]-last[0])+Math.abs(q[1]-last[1])<1.5)continue;const bk=T[i][3]==null?0:Math.round(clamp(T[i][3]*FT/38000,0,1)*15);
+  if(bk!==pb){flush();cx.beginPath();if(last)cx.moveTo(last[0],last[1]);else cx.moveTo(q[0],q[1]);pb=bk;pp=1}cx.lineTo(q[0],q[1]);last=q}flush()}
  if(L.fix&&T.length){const a=PL(T[T.length-1][1],T[T.length-1][2]),b=PL(L.fix.la,L.fix.lo);cx.beginPath();cx.moveTo(a[0],a[1]);cx.lineTo(b[0],b[1]);cx.stroke()}
  // labels: grade de colisão
  const occ=new Set(),free=(x,y,w)=>{const k=[];for(let i=Math.floor((x-2)/20);i<=Math.floor((x+w)/20);i++)for(let j=Math.floor((y-12)/14);j<=Math.floor((y+2)/14);j++)k.push(i+','+j);if(k.some(q=>occ.has(q)))return false;k.forEach(q=>occ.add(q));return true};
@@ -668,7 +672,7 @@ function renderPainel(){
  if(f){const sp=sunPos(now(),f.la,f.lo),dp=dip(altm||0),rel=L.trk==null?null:(sp.az-L.trk+360)%360;let ev='—';
   if(gs&&L.trk!=null){const up=sp.el>-(0.833+dp);for(let m=2;m<=720;m+=2){const g=dest(f.la,f.lo,L.trk,gs*3.6*m/60),s2=sunPos(now()+m*6e4,g[0],g[1]);if((s2.el>-(0.833+dp))!==up){ev=(up?'Pôr do sol':'Nascer do sol')+' em '+fDur(m*60)+' ('+hhmm(now()+m*6e4,Dst().tz)+' hora do destino)';break}}}
   kv($('#p-sol'),[['Elevação',nf(sp.el,1)+'°'],['Azimute',deg(sp.az)],['Posição pelo avião',rel==null?'—':'às '+clock(rel)+' h, '+sideTxt[sideOf(rel)]],['Rebaixamento do horizonte',nf(dp,1)+'°'],['Próximo evento',ev]])}
- kv($('#p-gps'),[['Fonte',mode==='sim'?'Simulação '+SIM.x+'×':L.src?'GPS do aparelho':'—'],['Precisão horizontal',f?nf(f.acc)+' m':'—'],['Precisão vertical',f&&f.altAcc?nf(f.altAcc)+' m':'—'],['Posição',f?nf(Math.abs(f.la),4)+'° '+(f.la>=0?'N':'S')+' · '+nf(Math.abs(f.lo),4)+'° '+(f.lo>=0?'E':'W'):'—'],['Leituras',nf(L.n)],['Situação',esc(gpsMsg||'—')]]);
+ kv($('#p-gps'),[['Fonte',mode==='sim'?'Simulação '+SIM.x+'×':L.src?'GPS do aparelho':'—'],['Precisão horizontal',f?nf(f.acc)+' m':'—'],['Precisão vertical',f&&f.altAcc?nf(f.altAcc)+' m':'—'],['Posição',f?nf(Math.abs(f.la),4)+'° '+(f.la>=0?'N':'S')+' · '+nf(Math.abs(f.lo),4)+'° '+(f.lo>=0?'E':'W'):'—'],['Leituras',nf(L.n)],['Intervalo entre leituras',L.hist.length>1?nf((L.hist[L.hist.length-1].t-L.hist[L.hist.length-2].t)/1000,1)+' s':'—'],['Pontos na trilha',nf(S.trk.length)],['Situação',esc(gpsMsg||'—')]]);
  // aeroportos próximos
  if(f){const ar=APT.map(a=>({a,d:hav(f.la,f.lo,a.la,a.lo),b:brg(f.la,f.lo,a.la,a.lo)})).sort((x,y)=>x.d-y.d).slice(0,5);
   $('#p-nrst').innerHTML='<dl class="kv">'+ar.map(x=>'<dt><b style="color:var(--cy)">'+esc(x.a.icao)+'</b> '+esc(x.a.n)+'</dt><dd class="n">'+fDis(x.d)+' · '+deg(x.b)+(gs>30?' · '+fDur(x.d*1000/gs):'')+'</dd>').join('')+'</dl><p class="mut" style="margin:8px 0 0">Como a página NRST de um aviônico: distância, rumo e tempo na velocidade atual.</p>'}
@@ -726,14 +730,14 @@ $$('#u-al button').forEach(b=>b.onclick=()=>{cfg.al=+b.dataset.v;saveCfg();rende
 $$('#sim-x button').forEach(b=>b.onclick=()=>{if(SIM.on&&mode==='sim'){SIM.x=+b.dataset.x;markBtns()}else simStart(+b.dataset.x)});
 $('#b-simstop').onclick=simStop;$('#b-gps').onclick=gpsStart;$('#b-gps2').onclick=gpsStart;
 $('#b-sim').onclick=()=>simStart(300);$('#b-skip').onclick=()=>{$('#gate').style.display='none';fitRoute()};
-let wl=null;$('#b-wake').onclick=async()=>{try{wl=await navigator.wakeLock.request('screen');$('#b-wake').textContent='Tela acesa enquanto o painel estiver aberto';$('#b-wake').classList.add('on')}catch(e){$('#b-wake').textContent='Não foi possível: ajuste o tempo de tela nas configurações'}};
+let wl=null;async function wake(){try{wl=await navigator.wakeLock.request('screen');$('#b-wake').textContent='Tela acesa enquanto o painel estiver aberto';$('#b-wake').classList.add('on')}catch(e){$('#b-wake').textContent='Não foi possível: aumente o tempo de tela nas configurações'}}$('#b-wake').onclick=wake;
 document.addEventListener('visibilitychange',async()=>{if(wl&&document.visibilityState==='visible'){try{wl=await navigator.wakeLock.request('screen')}catch(e){}}});
 let rs=0;$('#b-reset').onclick=()=>{const b=$('#b-reset');if(Date.now()-rs>4000){rs=Date.now();b.textContent='Toque de novo para confirmar';setTimeout(()=>b.textContent='Apagar dados do voo atual',4000);return}S=blank();save(true);b.textContent='Dados apagados';dirty=true;renderAll()};
 function gpx(){const pts=S.trk.map(p=>'<trkpt lat="'+p[1]+'" lon="'+p[2]+'">'+(p[3]!=null?'<ele>'+p[3]+'</ele>':'')+'<time>'+new Date(p[0]).toISOString()+'</time></trkpt>').join('\n');
  return'<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Painel de voo" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>'+O().iata+'-'+Dst().iata+'</name><trkseg>\n'+pts+'\n</trkseg></trk></gpx>'}
 $('#b-gpx').onclick=()=>{try{const u=URL.createObjectURL(new Blob([gpx()],{type:'application/gpx+xml'})),a=document.createElement('a');a.href=u;a.download='voo-'+O().iata+'-'+Dst().iata+'.gpx';document.body.appendChild(a);a.click();a.remove();$('#d-msg').textContent='Arquivo GPX gerado (abre no Google Earth).'}catch(e){$('#d-msg').textContent='Download bloqueado; use Copiar CSV.'}};
 const copy=async(t,ok)=>{try{await navigator.clipboard.writeText(t);$('#d-msg').textContent=ok}catch(e){$('#d-msg').textContent='Não consegui copiar.'}};
-$('#b-csv').onclick=()=>copy('utc,lat,lon,alt_m,gs_ms\n'+S.trk.map(p=>[new Date(p[0]).toISOString(),p[1],p[2],p[3]??'',p[4]].join(',')).join('\n'),'CSV copiado.');
+$('#b-csv').onclick=()=>copy('utc,lat,lon,alt_m,gs_ms,precisao_m\n'+S.trk.map(p=>[new Date(p[0]).toISOString(),p[1],p[2],p[3]??'',p[4],p[5]??''].join(',')).join('\n'),'CSV copiado.');
 $('#b-res').onclick=()=>{const st=S.st;copy('Voo '+O().iata+' → '+Dst().iata+'\nDistância: '+fDis(S.dist)+'\nTempo de voo: '+(S.t0?fDur(((S.t1||now())-S.t0)/1000):'—')+'\nAltitude máx.: '+(st.altMax==null?'—':nf(st.altMax*FT)+' ft')+'\nVelocidade máx. no solo: '+nf(st.gsMax*KT)+' kt ('+nf(st.gsMax*3.6)+' km/h)\nPaíses sobrevoados: '+((S.paises||[]).join(', ')||'—')+'\n'+S.ev.filter(e=>e.k!=='c').map(e=>'· '+hhmm(e.t,Dst().tz)+' '+e.txt).join('\n'),'Resumo copiado. Cole no WhatsApp.')};
 
 // ---------- início ----------
