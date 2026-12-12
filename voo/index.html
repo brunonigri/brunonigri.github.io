@@ -491,7 +491,7 @@ function logEv(k,txt,t){S.ev.push({t:t||now(),k,txt});if(S.ev.length>400)S.ev.sh
 function process(f,prev){
  const gs=L.gs||0,st=S.st,t=f.t;
  // fases
- if(S.phase==='solo'&&gs>65&&(L.vs==null||L.vs>-2)){S.phase='voo';S.t0=t;logEv('v','Decolagem de '+O().n+(f.alt!=null?' · altitude '+fAlt(f.alt)+' '+cfg.alt:''),t);toast('<b>Decolagem!</b> Boa viagem. O diário de bordo começou.')}
+ if(S.phase==='solo'&&gs>65&&(L.vs==null||L.vs>-2)){S.phase='voo';S.t0=t;S.paises=S.paises||[];{const w0=where(f.la,f.lo);if(w0.land&&!S.paises.includes(w0.c))S.paises.push(w0.c)}logEv('v','Decolagem de '+O().n+(f.alt!=null?' · altitude '+fAlt(f.alt)+' '+cfg.alt:''),t);toast('<b>Decolagem!</b> Boa viagem. O diário de bordo começou.')}
  if(S.phase==='voo'){if(gs<25){S._slow=S._slow||t;if(t-S._slow>20000){S.phase='pousado';S.t1=t;logEv('v','Pouso'+(hav(f.la,f.lo,Dst().la,Dst().lo)<30?' em '+Dst().n:'')+' · tempo de voo '+fDur((t-S.t0)/1000),t);toast('<b>Pouso.</b> Tempo de voo '+fDur((t-S.t0)/1000)+'.')}}else S._slow=0}
  if(S.phase==='pousado'&&gs>65){S.phase='voo';S.t0=t;S.t1=null;logEv('v','Nova decolagem',t)}
  // distância e rastro
@@ -520,7 +520,7 @@ function process(f,prev){
  // lugares
  const tr=L.trk;
  for(const p of POI){const d=hav(f.la,f.lo,p.la,p.lo);if(d>260)continue;const rel=tr==null?0:(brg(f.la,f.lo,p.la,p.lo)-tr+360)%360;let m=S.poi[p.id];
-  if(!m||d<m.d){S.poi[p.id]={d:Math.round(d*10)/10,s:sideOf(rel),lg:m&&m.lg}}else if(d>m.d+12&&!m.lg&&m.d<160&&S.phase==='voo'){m.lg=1;logEv('p','Passou por '+p.n+' · '+nf(m.d)+' km '+sideTxt[m.s],t)}}
+  if(!m||d<m.d){S.poi[p.id]={d:Math.round(d*10)/10,s:sideOf(rel),lg:m&&m.lg}}else if(d>m.d+12&&!m.lg&&m.d<160&&S.phase==='voo'){m.lg=1;if(hav(p.la,p.lo,O().la,O().lo)<25)continue;logEv('p','Passou por '+p.n+' · '+nf(m.d)+' km '+sideTxt[m.s],t)}}
  if(S.phase==='voo'&&tr!=null&&gs>40&&cfg.al){for(const p of POI){if(S.toasted[p.id])continue;const d=hav(f.la,f.lo,p.la,p.lo);if(d>320)continue;const rel=(brg(f.la,f.lo,p.la,p.lo)-tr+360)%360,a=d*Math.cos(rel*D2R),x=d*Math.sin(rel*D2R);
   if(a>0&&Math.abs(x)<130&&a/(gs*3.6)*60<12){S.toasted[p.id]=1;toast('Em <b>'+Math.max(1,Math.round(a/(gs*3.6)*60))+' min</b>, '+(x>0?'à direita':'à esquerda')+': <b>'+esc(p.n)+'</b>'+(p.el?' ('+nf(p.el)+'&nbsp;m)':''),12000);break}}}
  // sol
